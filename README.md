@@ -62,7 +62,8 @@ optional module.
 - **`modio_server.h`** wraps dedicated-server hosting, which has its own init
   lifecycle and is not gated on `Service::ready()`, as the SDK documents.
 - **The pump.** `on_attach` registers `modio.pump` in `Update`, which runs
-  `Service::pump()` on the main thread through `run_on_main`; the SDK expects
+  `Service::pump()` pinned to the main thread, deciding there whether one is
+  due, so the service's phase is never read from a worker; the SDK expects
   its pump on the thread it was set up on, and its callbacks fire only inside
   `Modio::RunPendingHandlers()`. Each pump costs a full millisecond, because
   the SDK's timer service re-posts itself every tick and its event loop spins
