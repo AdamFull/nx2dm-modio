@@ -6,6 +6,7 @@
 #include "core/foundation/diagnostics/profiler.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(__ANDROID__)
@@ -62,6 +63,7 @@ void forward_sdk_log(const Modio::LogLevel level, const std::string &message) {
 }
 
 Service::~Service() {
+  *m_self = nullptr;
   if (m_phase == Phase::Ready || m_phase == Phase::Initializing ||
       m_phase == Phase::ShuttingDown)
     nx::logw(log_modio,
@@ -75,6 +77,7 @@ void Service::initialize(const ServiceConfig &config) {
   }
   m_phase = Phase::Initializing;
   m_mod_management_enabled = false;
+  m_shutdown_requested = false;
   Modio::SetLogCallback(forward_sdk_log);
 #if defined(__ANDROID__)
   // Must precede InitializeAsync: the SDK's own file service reaches straight
@@ -93,13 +96,18 @@ void Service::initialize(const ServiceConfig &config) {
           Modio::GameID(config.game_id),
           Modio::ApiKey(std::string(config.api_key.view())), environment,
           Modio::Portal::None, std::string(config.session_id.view())),
-      [this](const Modio::ErrorCode ec) {
-        m_last_error = ec;
-        m_phase = ec ? Phase::Failed : Phase::Ready;
-        if (ec)
+      [self = m_self](const Modio::ErrorCode ec) {
+        Service *const service = *self;
+        if (service == nullptr)
+          return;
+        service->m_last_error = ec;
+        service->m_phase = ec ? Phase::Failed : Phase::Ready;
+        if (ec) {
           nx::loge(log_modio, "initialize failed: {}", ec.message());
-        else
+          service->m_shutdown_requested = false;
+        } else {
           nx::logi(log_modio, "initialized");
+        }
       });
 }
 
@@ -111,20 +119,23 @@ void Service::shutdown() {
     m_phase = Phase::Idle;
     return;
   }
-  if (m_phase != Phase::Ready) {
-    nx::logw(log_modio, "shutdown() called while not ready ({}); ignored",
-             m_phase == Phase::Initializing ? "still initializing"
-                                            : "already shutting down");
+  if (m_phase == Phase::Initializing) {
+    m_shutdown_requested = true;
     return;
   }
+  if (m_phase != Phase::Ready)
+    return;
   if (m_mod_management_enabled)
     disable_mod_management();
   m_phase = Phase::ShuttingDown;
-  Modio::ShutdownAsync([this](const Modio::ErrorCode ec) {
-    m_last_error = ec;
+  Modio::ShutdownAsync([self = m_self](const Modio::ErrorCode ec) {
+    Service *const service = *self;
+    if (service == nullptr)
+      return;
+    service->m_last_error = ec;
     if (ec)
       nx::loge(log_modio, "shutdown failed: {}", ec.message());
-    m_phase = Phase::Idle;
+    service->m_phase = Phase::Idle;
   });
 }
 
@@ -134,6 +145,9 @@ void Service::pump() {
   NX_PROFILE_ZONE("modio::run_pending_handlers");
   m_last_pump = std::chrono::steady_clock::now();
   Modio::RunPendingHandlers();
+  // ShutdownAsync cannot be called from inside the SDK's own callback.
+  if (m_phase == Phase::Ready && std::exchange(m_shutdown_requested, false))
+    shutdown();
 }
 
 bool pump_due(const Phase phase, const bool work_in_flight,
@@ -152,8 +166,9 @@ bool pump_due(const Phase phase, const bool work_in_flight,
 }
 
 bool Service::pump_due(const std::chrono::steady_clock::time_point now) const {
-  const bool work_in_flight =
-      pending_operations() != 0 || (ready() && Modio::IsModManagementBusy());
+  const bool work_in_flight = pending_operations() != 0 ||
+                              m_shutdown_requested ||
+                              (ready() && Modio::IsModManagementBusy());
   return modio::pump_due(m_phase, work_in_flight, now - m_last_pump);
 }
 
@@ -166,9 +181,10 @@ bool Service::enable_mod_management() {
     return false;
   if (m_mod_management_enabled)
     return true;
-  const Modio::ErrorCode ec =
-      Modio::EnableModManagement([this](const Modio::ModManagementEvent event) {
-        on_mod_management_event(event);
+  const Modio::ErrorCode ec = Modio::EnableModManagement(
+      [self = m_self](const Modio::ModManagementEvent event) {
+        if (Service *const service = *self)
+          service->on_mod_management_event(event);
       });
   if (ec) {
     nx::loge(log_modio, "cannot enable mod management: {}", ec.message());
@@ -210,9 +226,12 @@ std::function<void(Modio::ErrorCode)>
 Service::tracked(std::function<void(Modio::ErrorCode)> on_done) {
   m_last_op_busy = true;
   m_last_op_error.clear();
-  return [this, on_done = std::move(on_done)](const Modio::ErrorCode ec) {
-    m_last_op_busy = false;
-    m_last_op_error = ec ? nx::string(ec.message()) : nx::string();
+  return [self = m_self,
+          on_done = std::move(on_done)](const Modio::ErrorCode ec) {
+    if (Service *const service = *self) {
+      service->m_last_op_busy = false;
+      service->m_last_op_error = ec ? nx::string(ec.message()) : nx::string();
+    }
     if (on_done)
       on_done(ec);
   };
@@ -292,7 +311,8 @@ void Service::search_mods(
     const std::span<const nx::string> with_tags,
     const std::span<const nx::string> without_tags, const SearchOrder order) {
   if (!ready()) {
-    on_done(not_ready_error(), {});
+    if (on_done)
+      on_done(not_ready_error(), {});
     return;
   }
   Modio::FilterParams filter;
@@ -319,7 +339,8 @@ void Service::get_mod_info(
     std::function<void(Modio::ErrorCode, Modio::Optional<Modio::ModInfo>)>
         on_done) {
   if (!ready()) {
-    on_done(not_ready_error(), {});
+    if (on_done)
+      on_done(not_ready_error(), {});
     return;
   }
   Modio::GetModInfoAsync(id, track(std::move(on_done)));

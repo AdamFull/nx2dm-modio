@@ -84,8 +84,9 @@ public:
   Service &operator=(const Service &) = delete;
 
   void initialize(const ServiceConfig &config);
-  /// Requests an async shutdown. Keep calling pump() until phase() is no
-  /// longer ShuttingDown - the SDK needs its event loop pumped to unwind.
+  /// Requests an async shutdown. Keep calling pump() until phase() is
+  /// Idle - the SDK needs its event loop pumped to unwind. Called while
+  /// initializing, it shuts down once initialization finishes.
   void shutdown();
   void pump();
   /// pump_due() for this service's phase and operations in flight.
@@ -201,6 +202,9 @@ private:
   nx::shared_ptr<std::atomic<u32>> m_pending =
       nx::make_shared<std::atomic<u32>>(0u);
   std::chrono::steady_clock::time_point m_last_pump{};
+  bool m_shutdown_requested = false;
+  // The SDK may run a callback after this is destroyed; it finds null here.
+  nx::shared_ptr<Service *> m_self = nx::make_shared<Service *>(this);
 };
 
 }

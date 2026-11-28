@@ -114,3 +114,27 @@ TEST_CASE("modio smoke: live round trip against mod.io's public demo game") {
       std::chrono::seconds(20));
   CHECK(service.phase() == Phase::Idle);
 }
+
+TEST_CASE("modio smoke: a shutdown asked for while initializing still runs") {
+  Service service;
+  service.initialize(ServiceConfig{
+      .game_id = kDemoGameId,
+      .api_key = kDemoApiKey,
+      .test_environment = false,
+      .session_id = "nx2d-smoke-test",
+  });
+  REQUIRE(service.phase() == Phase::Initializing);
+  service.shutdown();
+
+  if (!pump_until(
+          service,
+          [&] {
+            return service.phase() == Phase::Idle ||
+                   service.phase() == Phase::Failed;
+          },
+          std::chrono::seconds(30)))
+    FAIL("the service never left initializing or shutting down");
+  if (service.phase() == Phase::Failed)
+    SKIP("mod.io unreachable");
+  CHECK(service.phase() == Phase::Idle);
+}

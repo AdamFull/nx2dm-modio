@@ -62,11 +62,8 @@ public:
   }
 
   void on_detach(nxe::ModuleContext &) override {
-    // Best effort: on_detach is synchronous but SDK teardown is async and
-    // needs continued pump() calls to finish, which stop the moment this
-    // module's system is torn down alongside it. This only runs at engine
-    // shutdown, so the abandoned teardown work is harmless - the process is
-    // about to exit anyway.
+    // SDK teardown is async and needs pump() calls that stop with this
+    // module; a callback the SDK runs after the service is gone does nothing.
     m_service.shutdown();
   }
 

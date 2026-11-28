@@ -113,6 +113,8 @@ TEST_CASE("modio service: a callback-less call is safe") {
   // synchronously before ready().
   service.request_email_code("player@example.com");
   service.subscribe(Modio::ModID(1), false);
+  service.search_mods("", 0, 1, {});
+  service.get_mod_info(Modio::ModID(1), {});
   CHECK_FALSE(service.last_operation_busy());
 }
 
