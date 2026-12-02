@@ -18,6 +18,7 @@ public:
     nxe::ModuleDescriptor out{};
     out.id = "modio";
     out.version = {1, 0, 0};
+    out.editing = nxe::ModuleEditing::Idle;
     out.platforms = nxe::ModulePlatform::All;
     return out;
   }
