@@ -87,14 +87,16 @@ String returns, such as `modio_default_install_directory` and
 main thread (`run_on_main`): scripts run on a job's fiber, the SDK calls Java
 on Android, which fails on a fiber stack, and it expects the thread that pumps
 it. `modio_configure(game_id, api_key, test_environment)` returns `false`
-unless the service is `Idle`.
+unless the service is `Idle`, or `Failed` so a script can retry with
+corrected credentials.
 
 Asynchronous calls report through one shared slot. The core calls
 (`modio_authenticate_email_code`, `modio_subscribe`, ...) use `modio_busy`;
 the authoring, monetization, advanced, collections and user calls write a
 single `AsyncOp` (busy, error, number, text) polled with `modio_op_busy`,
-`modio_op_error`, `modio_op_result_id` and `modio_op_result_text`. Both hold
-whichever operation ran last, so two concurrent calls race.
+`modio_op_error`, `modio_op_result_id` and `modio_op_result_text`. Each is
+busy while any of its calls runs; the error and results are those of the call
+that finished last.
 
 `modio_server.h` is never exposed to Luau: a server process drives hosting
 from its own native bootstrap code, not game scripts.

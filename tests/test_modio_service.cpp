@@ -1,5 +1,6 @@
 #include "framework/nxtest.h"
 
+#include "modio/modio_errors.h"
 #include "modio/modio_service.h"
 
 using nxm::modio::Phase;
@@ -180,4 +181,26 @@ TEST_CASE(
     CHECK(service.pending_operations() == 1u);
   }
   CHECK(service.pending_operations() == 0u);
+}
+
+TEST_CASE("modio service: busy lasts while any operation runs, and the "
+          "error is the one that finished last") {
+  Service service;
+  std::function<void(Modio::ErrorCode)> first = service.tracked({});
+  std::function<void(Modio::ErrorCode)> second = service.tracked({});
+  CHECK(service.last_operation_busy());
+
+  first(nxm::modio::not_ready_error());
+  CHECK(service.last_operation_busy());
+  CHECK_FALSE(service.last_operation_error().empty());
+
+  second(Modio::ErrorCode{});
+  CHECK_FALSE(service.last_operation_busy());
+  CHECK(service.last_operation_error().empty());
+
+  {
+    const std::function<void(Modio::ErrorCode)> dropped = service.tracked({});
+    CHECK(service.last_operation_busy());
+  }
+  CHECK_FALSE(service.last_operation_busy());
 }

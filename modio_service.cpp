@@ -224,14 +224,13 @@ void Service::on_mod_management_event(const Modio::ModManagementEvent event) {
 
 std::function<void(Modio::ErrorCode)>
 Service::tracked(std::function<void(Modio::ErrorCode)> on_done) {
-  m_last_op_busy = true;
   m_last_op_error.clear();
   return [self = m_self,
+          running = nx::make_shared<detail::PendingOperation>(m_running),
           on_done = std::move(on_done)](const Modio::ErrorCode ec) {
-    if (Service *const service = *self) {
-      service->m_last_op_busy = false;
+    running->settle();
+    if (Service *const service = *self)
       service->m_last_op_error = ec ? nx::string(ec.message()) : nx::string();
-    }
     if (on_done)
       on_done(ec);
   };
@@ -240,7 +239,6 @@ Service::tracked(std::function<void(Modio::ErrorCode)> on_done) {
 void Service::fail_not_ready(
     const std::function<void(Modio::ErrorCode)> &on_done) {
   const Modio::ErrorCode ec = not_ready_error();
-  m_last_op_busy = false;
   m_last_op_error = nx::string(ec.message());
   if (on_done)
     on_done(ec);

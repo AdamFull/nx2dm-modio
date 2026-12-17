@@ -26,29 +26,25 @@ namespace {
   return ctx.services().find<Service>();
 }
 
-/// Shared scratch state for the async wrappers below (modio_user.h,
-/// modio_authoring.h, ...), which - unlike Service's own operations - don't
-/// track busy/error themselves (they're plain C++ functions with no Luau
-/// concerns baked in). This mirrors Service::last_operation_busy()/
-/// last_operation_error(): one shared slot for "whichever of these ran most
-/// recently", not a per-call result; a script that fires two of these
-/// concurrently can race, same documented caveat as Service's own surface.
+/// Busy while any of the async wrappers below runs; error, text and numeric
+/// are whichever finished last, as in Service::last_operation_busy().
 struct AsyncOp {
-  bool busy = false;
+  u32 running = 0;
   nx::string error;
   nx::string text;
   i64 numeric = 0;
 };
 
 void begin_op(AsyncOp &op) {
-  op.busy = true;
+  ++op.running;
   op.error.clear();
   op.text.clear();
   op.numeric = 0;
 }
 
 void end_op(AsyncOp &op, const Modio::ErrorCode ec) {
-  op.busy = false;
+  if (op.running != 0)
+    --op.running;
   op.error = ec ? nx::string(ec.message()) : nx::string();
 }
 
@@ -109,7 +105,8 @@ void expose_modio_services(nxe::script::Host &host, nxe::ModuleContext &ctx) {
                  [&ctx](const f64 game_id, const nx::string_view api_key,
                         const bool test_environment) {
                    Service *const service = service_of(ctx);
-                   if (service == nullptr || service->phase() != Phase::Idle)
+                   if (service == nullptr || (service->phase() != Phase::Idle &&
+                                              service->phase() != Phase::Failed))
                      return false;
                    ServiceConfig config;
                    config.game_id = nx::cast<i64>(game_id);
@@ -221,7 +218,7 @@ void expose_modio_services(nxe::script::Host &host, nxe::ModuleContext &ctx) {
   // exactly as long as these registered bindings do.
   const auto op = std::make_shared<AsyncOp>();
 
-  expose_on_main(host, ctx, "modio_op_busy", [op]() { return op->busy; });
+  expose_on_main(host, ctx, "modio_op_busy", [op]() { return op->running != 0; });
   expose_on_main(host, ctx, "modio_op_error",
                  [op]() -> nx::string_view { return op->error.view(); });
   expose_on_main(host, ctx, "modio_op_result_id",

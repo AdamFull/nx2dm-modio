@@ -171,16 +171,18 @@ public:
   [[nodiscard]] bool is_subscribed(Modio::ModID id) const;
   [[nodiscard]] bool is_installed(Modio::ModID id) const;
 
-  /// Convenience mirror of whichever of the above ran most recently, for a
-  /// caller (the Luau surface) that polls instead of holding a callback.
-  /// Callers that already have their own callback should just use its
-  /// ErrorCode directly - this can race between two independent callers.
+  /// For a caller (the Luau surface) that polls instead of holding a
+  /// callback: busy while any of the above runs; the error is the one that
+  /// finished last.
   [[nodiscard]] bool last_operation_busy() const noexcept {
-    return m_last_op_busy;
+    return m_running->load(std::memory_order_acquire) != 0;
   }
   [[nodiscard]] nx::string_view last_operation_error() const noexcept {
     return m_last_op_error.view();
   }
+  /// Wraps an operation's callback so the two above follow it.
+  [[nodiscard]] std::function<void(Modio::ErrorCode)>
+  tracked(std::function<void(Modio::ErrorCode)> on_done);
 
   [[nodiscard]] std::map<Modio::ModID, Modio::ModCollectionEntry>
   subscriptions() const;
@@ -189,15 +191,14 @@ public:
 
 private:
   void on_mod_management_event(Modio::ModManagementEvent event);
-  [[nodiscard]] std::function<void(Modio::ErrorCode)>
-  tracked(std::function<void(Modio::ErrorCode)> on_done);
   void fail_not_ready(const std::function<void(Modio::ErrorCode)> &on_done);
 
   Phase m_phase = Phase::Idle;
   Modio::ErrorCode m_last_error;
   bool m_mod_management_enabled = false;
-  bool m_last_op_busy = false;
   nx::string m_last_op_error;
+  nx::shared_ptr<std::atomic<u32>> m_running =
+      nx::make_shared<std::atomic<u32>>(0u);
   // Shared with every tracked callback, which the SDK may destroy after this.
   nx::shared_ptr<std::atomic<u32>> m_pending =
       nx::make_shared<std::atomic<u32>>(0u);
