@@ -83,12 +83,12 @@ their signatures. Only scalar-safe operations are exposed. Anything returning a
 rich struct (search results, mod info, tag lists) stays C++: a game's UI
 bridges those from C++ rather than through a flattened scalar API.
 String returns, such as `modio_default_install_directory` and
-`modio_op_error`, are supported by the host ABI. Every binding runs on the
-main thread (`run_on_main`): scripts run on a job's fiber, the SDK calls Java
-on Android, which fails on a fiber stack, and it expects the thread that pumps
-it. `modio_configure(game_id, api_key, test_environment)` returns `false`
-unless the service is `Idle`, or `Failed` so a script can retry with
-corrected credentials.
+`modio_op_error`, are supported by the host ABI. Every binding is exposed
+under `host.on_main`, so it runs on the main thread: scripts run on a job's
+fiber, the SDK calls Java on Android, which fails on a fiber stack, and it
+expects the thread that pumps it. `modio_configure(game_id, api_key,
+test_environment)` returns `false` unless the service is `Idle`, or `Failed`
+so a script can retry with corrected credentials.
 
 Asynchronous calls report through one shared slot. The core calls
 (`modio_authenticate_email_code`, `modio_subscribe`, ...) use `modio_busy`;
