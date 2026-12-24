@@ -29,7 +29,8 @@ inline constexpr std::chrono::milliseconds IDLE_PUMP_INTERVAL{500};
 /// Whether pumping is worth it now. Each pump costs a full millisecond, and the
 /// frame waits for it: the SDK's timer service re-posts itself every tick, so
 /// its event loop always has a handler ready and runs to its time limit. It
-/// runs every frame only while the SDK has work in flight.
+/// runs every frame only while the SDK has work in flight, which is
+/// also all that remains to pump once initializing failed.
 [[nodiscard]] bool
 pump_due(Phase phase, bool work_in_flight,
          std::chrono::steady_clock::duration since_pump) noexcept;

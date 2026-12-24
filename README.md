@@ -70,7 +70,8 @@ optional module.
   to its time limit. So the system pumps every frame only while the SDK is
   starting or stopping, mod management is busy, or a callback wrapped by
   `Service::track()` is pending; otherwise every `IDLE_PUMP_INTERVAL`
-  (500 ms), since the SDK's idle work waits on timers of a second or more. A
+  (500 ms), since the SDK's idle work waits on timers of a second or more, and
+  not at all once initializing failed. A
   C++ caller using `Modio::*` directly wraps its callbacks with
   `Service::track()` or accepts that latency.
 - `on_detach` calls `shutdown()` as a best effort: SDK teardown needs further

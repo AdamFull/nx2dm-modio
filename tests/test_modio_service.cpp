@@ -136,13 +136,17 @@ TEST_CASE(
 TEST_CASE("modio service: an idle service pumps only at the idle interval") {
   using nxm::modio::IDLE_PUMP_INTERVAL;
   using nxm::modio::pump_due;
-  for (const Phase phase : {Phase::Ready, Phase::Failed}) {
-    CHECK_FALSE(pump_due(phase, false, std::chrono::milliseconds(0)));
-    CHECK_FALSE(pump_due(phase, false,
-                         IDLE_PUMP_INTERVAL - std::chrono::milliseconds(1)));
-    CHECK(pump_due(phase, false, IDLE_PUMP_INTERVAL));
-    CHECK(pump_due(phase, true, std::chrono::milliseconds(0)));
-  }
+  CHECK_FALSE(pump_due(Phase::Ready, false, std::chrono::milliseconds(0)));
+  CHECK_FALSE(pump_due(Phase::Ready, false,
+                       IDLE_PUMP_INTERVAL - std::chrono::milliseconds(1)));
+  CHECK(pump_due(Phase::Ready, false, IDLE_PUMP_INTERVAL));
+  CHECK(pump_due(Phase::Ready, true, std::chrono::milliseconds(0)));
+}
+
+TEST_CASE("modio service: one that failed to start pumps only what is left") {
+  using nxm::modio::pump_due;
+  CHECK_FALSE(pump_due(Phase::Failed, false, std::chrono::seconds(10)));
+  CHECK(pump_due(Phase::Failed, true, std::chrono::milliseconds(0)));
 }
 
 TEST_CASE("modio service: an idle service never asks for a pump") {

@@ -155,11 +155,12 @@ bool pump_due(const Phase phase, const bool work_in_flight,
   switch (phase) {
   case Phase::Idle:
     return false;
+  case Phase::Failed:
+    return work_in_flight;
   case Phase::Initializing:
   case Phase::ShuttingDown:
     return true;
   case Phase::Ready:
-  case Phase::Failed:
     break;
   }
   return work_in_flight || since_pump >= IDLE_PUMP_INTERVAL;
